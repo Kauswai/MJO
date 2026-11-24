@@ -18,6 +18,7 @@ on:
             - 'windy-plugin-mjo/src/**'
             - 'windy-plugin-mjo/package.json'
             - 'windy-plugin-mjo/rollup.config.js'
+            - '.github/workflows/update-mjo-data.yml'
 
 permissions:
     contents: read
