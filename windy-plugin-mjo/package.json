@@ -1,6 +1,6 @@
 {
     "name": "windy-plugin-mjo",
-    "version": "1.0.0",
+    "version": "1.1.1",
     "description": "Windy plugin: MJO RMM phase diagram, map envelope and GEFS ensemble forecast",
     "main": "dist/plugin.min.js",
     "type": "module",
