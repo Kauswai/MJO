@@ -49,9 +49,31 @@
             </div>
         {/if}
 
+        <div class="models size-s">
+            {#each modelKeys as key}
+                <button
+                    class="models__btn"
+                    class:models__btn--on={key === model}
+                    title="{models[key]?.model} ensemble, run {models[key]?.init.replace('T', ' ')}"
+                    on:click={() => (model = key)}
+                >
+                    {MODEL_LABELS[key]} <small>{models[key]?.members.length} members</small>
+                </button>
+            {/each}
+            <label class="models__range">
+                Range
+                <select bind:value={rangeDays}>
+                    {#each RANGES as n}
+                        <option value={n}>{n} days</option>
+                    {/each}
+                </select>
+            </label>
+        </div>
+
         <PhaseDiagram
             {data}
             {timeline}
+            compare={compareForecast}
             selectedDate={selected?.date || null}
             {historyDays}
             {showMembers}
@@ -78,7 +100,7 @@
                     <div class="day__label size-s">
                         <b>{formatDate(selected.date)}</b>
                         {#if selected.kind === 'forecast'}
-                            · GEFS day +{data.forecast.dates.indexOf(selected.date)}
+                            · {data.forecast.model} day +{data.forecast.dates.indexOf(selected.date)}
                         {:else}
                             · analysis
                         {/if}
@@ -111,6 +133,9 @@
             <label><input type="checkbox" bind:checked={showTrack} /> Ensemble mean</label>
             <label><input type="checkbox" bind:checked={showMembers} /> Ensemble members</label>
             <label><input type="checkbox" bind:checked={showSpread} /> Spread cloud</label>
+            {#if otherKey}
+                <label><input type="checkbox" bind:checked={showCompare} /> Compare {MODEL_LABELS[otherKey]} mean</label>
+            {/if}
             <label><input type="checkbox" bind:checked={showSectors} /> Phase regions on map</label>
             <label>
                 <input type="checkbox" bind:checked={showBom} disabled={!data.bom.days.length} /> BoM official RMM
@@ -130,11 +155,18 @@
             <span><i style:background={SUPPRESSED_COLOR} /> suppressed convection</span>
             <span><i style:background="#ffd166" /> ensemble mean (numbers = day)</span>
             <span><i style:background="#ff9f43" style:opacity="0.6" /> ensemble members</span>
+            {#if compareForecast}
+                <span><i style:background={COMPARE_COLOR} /> {compareForecast.model} mean</span>
+            {/if}
         </div>
 
         <div class="foot size-xxs">
-            GEFS {data.forecast.memberNames.length}-member run {data.forecast.init.replace('T', ' ')} ·
+            {#each modelKeys as key}
+                {models[key]?.model} {models[key]?.memberNames.length}-member run {models[key]?.init.replace('T', ' ')} ·{' '}
+            {/each}
             updated {data.generated.replace('T', ' ')}<br />
+            Forecast days beyond ~10 have lower skill; read them as tendencies rather than positions.<br />
+            {#if models.ecmwf}ECMWF ENS: ECMWF open data © ECMWF, CC BY 4.0.<br />{/if}
             Analysis: {data.analysis.source}{#if data.analysis.olrFilledFrom}
                 (OLR from {formatDate(data.analysis.olrFilledFrom)} is a GEFS 0–24 h estimate){/if}.
             {#if data.bom.days.length}
@@ -144,7 +176,7 @@
             Click an octant to highlight its region on the map; scroll / drag the diagram to zoom / pan.
         </div>
 
-        <BehaviourNotes {data} {timeline} />
+        <BehaviourNotes {data} {timeline} other={otherForecast} />
     {/if}
 
     <details class="settings size-xs">
@@ -165,8 +197,11 @@
 
     import { ENHANCED_COLOR, MjoMapLayer, SUPPRESSED_COLOR } from './mapLayer';
     import {
+        COMPARE_COLOR,
+        MODEL_LABELS,
         PHASE_REGIONS,
         amplitude,
+        availableModels,
         buildTimeline,
         dayTimestamp,
         formatDate,
@@ -177,17 +212,23 @@
         memberPhaseShares,
         phaseOf,
         setDataUrl,
+        truncateForecast,
+        withForecast,
     } from './mjo';
     import BehaviourNotes from './BehaviourNotes.svelte';
     import PhaseDiagram from './PhaseDiagram.svelte';
     import config from './pluginConfig';
 
-    import type { MjoData, MjoState } from './mjo';
+    import type { Forecast, MjoData, MjoState, ModelKey } from './mjo';
 
     const { title } = config;
 
-    let data: MjoData | null = null;
+    const RANGES = [7, 10, 15];
+    const PREFS_KEY = 'windy-plugin-mjo:prefs';
+
+    let rawData: MjoData | null = null;
     let timeline: MjoState[] = [];
+    let firstBuild = true;
     let loading = true;
     let error: string | null = null;
     let loadedFrom: string | null = null;
@@ -203,9 +244,33 @@
     let showSpread = true;
     let showSectors = false;
     let showBom = false;
+    let showCompare = false;
+    let model: ModelKey = 'gefs';
+    let rangeDays = 15;
+    try {
+        const prefs = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}');
+        model = prefs.model === 'ecmwf' ? 'ecmwf' : 'gefs';
+        rangeDays = RANGES.includes(prefs.rangeDays) ? prefs.rangeDays : 15;
+        showCompare = !!prefs.showCompare;
+    } catch {
+        /* storage not available */
+    }
 
     let layer: MjoMapLayer | null = null;
     let timestampListener: number | null = null;
+
+    // the selected ensemble, cut to the chosen range, drives the diagram, map and notes
+    $: models = rawData ? availableModels(rawData) : ({} as Partial<Record<ModelKey, Forecast>>);
+    $: modelKeys = Object.keys(models) as ModelKey[];
+    $: if (rawData && !models[model]) {
+        model = 'gefs';
+    }
+    $: data = rawData ? withForecast(rawData, model, rangeDays) : null;
+    $: otherKey = modelKeys.find(k => k !== model) || null;
+    $: otherForecast = otherKey && models[otherKey] ? truncateForecast(models[otherKey]!, rangeDays) : null;
+    $: compareForecast = showCompare ? otherForecast : null;
+    $: rebuildTimeline(data);
+    $: savePrefs(model, rangeDays, showCompare);
 
     $: selected = timeline[selectedIndex] || null;
     $: analysis = timeline.filter(s => s.kind === 'analysis');
@@ -236,18 +301,44 @@
         error = null;
         try {
             const res = await loadMjoData();
-            data = res.data;
+            firstBuild = true;
+            rawData = res.data;
             loadedFrom = res.url;
-            timeline = buildTimeline(data);
-            const latestIdx = timeline.findIndex(s => s.kind === 'forecast') - 1;
-            selectedIndex = latestIdx >= 0 ? latestIdx : timeline.length - 1;
-            if (syncTimeline) {
-                onTimestamp(store.get('timestamp'));
-            }
         } catch (e) {
             error = (e as Error).message;
         } finally {
             loading = false;
+        }
+    }
+
+    /** New model / range: rebuild the day list, keeping the selected day where possible */
+    function rebuildTimeline(d: MjoData | null) {
+        if (!d) {
+            timeline = [];
+            return;
+        }
+        const prevDate = firstBuild ? null : timeline[selectedIndex]?.date;
+        timeline = buildTimeline(d);
+        let i = prevDate ? timeline.findIndex(s => s.date === prevDate) : -1;
+        if (i < 0 && prevDate && prevDate > timeline[timeline.length - 1].date) {
+            i = timeline.length - 1;
+        }
+        if (i < 0) {
+            const latestIdx = timeline.findIndex(s => s.kind === 'forecast') - 1;
+            i = latestIdx >= 0 ? latestIdx : timeline.length - 1;
+        }
+        selectedIndex = i;
+        if (firstBuild && syncTimeline) {
+            onTimestamp(store.get('timestamp'));
+        }
+        firstBuild = false;
+    }
+
+    function savePrefs(m: ModelKey, r: number, c: boolean) {
+        try {
+            localStorage.setItem(PREFS_KEY, JSON.stringify({ model: m, rangeDays: r, showCompare: c }));
+        } catch {
+            /* storage not available */
         }
     }
 
@@ -299,7 +390,7 @@
     }
 
     export const onopen = (_params: unknown) => {
-        if (!data && !loading) {
+        if (!rawData && !loading) {
             load();
         }
     };
@@ -381,6 +472,31 @@
         border-left: 3px solid #ffd166;
         background: rgba(255, 209, 102, 0.08);
         line-height: 1.5;
+    }
+    .models {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin: 0 0 8px;
+        &__btn {
+            padding: 3px 10px;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            border-radius: 12px;
+            background: transparent;
+            color: inherit;
+            cursor: pointer;
+            small {
+                opacity: 0.6;
+            }
+            &--on {
+                border-color: #ffd166;
+                background: rgba(255, 209, 102, 0.15);
+            }
+        }
+        &__range {
+            margin-left: auto;
+            white-space: nowrap;
+        }
     }
     .day {
         display: flex;

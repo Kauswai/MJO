@@ -1,12 +1,12 @@
 /**
  * Plain-language notes on how the MJO is behaving: propagation speed (stalling, slow,
  * typical, fast, retrograding), amplitude trend, the recent history of active episodes,
- * what the GEFS ensemble expects, and the physical reasons usually given for such
+ * what the GEFS / ECMWF ensembles expect, and the physical reasons usually given for such
  * behaviour (with literature sources).
  */
 import { PHASE_REGIONS, amplitude, formatDate, isActive, phaseAngle, phaseOf } from './mjo';
 
-import type { MjoData, MjoState, RmmDay } from './mjo';
+import type { Forecast, MjoData, MjoState, RmmDay } from './mjo';
 
 export interface Source {
     label: string;
@@ -212,7 +212,7 @@ function lastRetrogression(days: RmmDay[], minDays = 4): { from: RmmDay; to: Rmm
 const fmtPhase = (s: { x: number; y: number }) =>
     `phase ${phaseOf(s.x, s.y)} (${PHASE_REGIONS[phaseOf(s.x, s.y)]})`;
 
-export function analyseBehaviour(data: MjoData, timeline: MjoState[]): BehaviourNotes {
+export function analyseBehaviour(data: MjoData, timeline: MjoState[], other: Forecast | null = null): BehaviourNotes {
     const notes: BehaviourNotes = { recent: [], history: [], forecast: [], reasons: [] };
     const days = data.analysis.days;
     if (days.length < RECENT_DAYS + 1) {
@@ -282,7 +282,7 @@ export function analyseBehaviour(data: MjoData, timeline: MjoState[]): Behaviour
             (netTurn > 0 ? ` — equivalent to a ${Math.round((360 * (days.length - 1)) / netTurn)}-day period.` : '.'),
     );
 
-    // ---- forecast (GEFS ensemble mean)
+    // ---- forecast (ensemble mean of the selected model, compared with the other one)
     const fc = timeline.filter(s => s.kind === 'forecast');
     const fcSeg = segment([latest, ...fc]);
     let fcMotion: Motion | null = null;
@@ -291,7 +291,7 @@ export function analyseBehaviour(data: MjoData, timeline: MjoState[]): Behaviour
         const lead = data.forecast.dates.indexOf(last.date);
         fcMotion = fcSeg.motion;
         notes.forecast.push(
-            `GEFS ensemble mean to ${formatDate(last.date)} (day +${lead}): ${MOTION_TEXT[fcSeg.motion]}` +
+            `${data.forecast.model} ensemble mean to ${formatDate(last.date)} (day +${lead}): ${MOTION_TEXT[fcSeg.motion]}` +
                 (fcSeg.motion === 'weak' ? '' : ` at ${speedText(fcSeg.degPerDay)}`) +
                 `, ${ampTrendText(fcSeg.ampChange)}, ending in ${fmtPhase(last)}.`,
         );
@@ -310,6 +310,23 @@ export function analyseBehaviour(data: MjoData, timeline: MjoState[]): Behaviour
             notes.forecast.push(
                 `Member agreement is ${agreement}: ${Math.round(share * 100)}% of the ${last.members.length} members end in phase ${top}` +
                     (weak ? `, ${Math.round((weak / last.members.length) * 100)}% end weak.` : '.'),
+            );
+        }
+        const j = other ? other.dates.indexOf(last.date) : -1;
+        if (other && j >= 0) {
+            const [ox, oy] = other.mean[j];
+            const o = { x: ox, y: oy };
+            const apart = Math.abs(angleStep(last, o));
+            const weakEither = !isActive(last.x, last.y) || !isActive(ox, oy);
+            const verdict = weakEither
+                ? 'at least one keeps the MJO weak, so the phases are uncertain'
+                : apart <= 30
+                  ? 'the two ensembles agree'
+                  : apart <= 75
+                    ? `they differ by about ${apart <= 52 ? 'one phase' : 'one to two phases'}`
+                    : 'the two ensembles disagree substantially';
+            notes.forecast.push(
+                `${other.model} mean on the same day: ${fmtPhase(o)}, amplitude ${amplitude(ox, oy).toFixed(2)} — ${verdict}.`,
             );
         }
     }

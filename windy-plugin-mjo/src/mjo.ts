@@ -16,19 +16,27 @@ export interface RmmDay {
     y: number; // RMM2
 }
 
+export type ModelKey = 'gefs' | 'ecmwf';
+
+export interface Forecast {
+    model: string;
+    init: string;
+    dates: string[];
+    memberNames: string[];
+    /** members[member][day] = [RMM1, RMM2] */
+    members: [number, number][][];
+    mean: [number, number][];
+}
+
 export interface MjoData {
     version: number;
     generated: string;
     analysis: { source: string; olrFilledFrom: string | null; days: RmmDay[] };
     bom: { source: string; days: RmmDay[] };
-    forecast: {
-        model: string;
-        init: string;
-        dates: string[];
-        memberNames: string[];
-        members: [number, number][][];
-        mean: [number, number][];
-    };
+    /** The forecast shown in the plugin (GEFS in the data file; see withForecast) */
+    forecast: Forecast;
+    /** All ensembles in the data file (newer pipeline versions) */
+    forecasts?: Partial<Record<ModelKey, Forecast>>;
     /** Latest NOAA CPC Global Tropics Hazards discussion of the MJO (may be missing) */
     commentary?: {
         source: string;
@@ -157,6 +165,33 @@ export async function loadMjoData(): Promise<{ data: MjoData; url: string }> {
         }
     }
     throw lastError || new Error('No MJO data URL configured');
+}
+
+export const MODEL_LABELS: Record<ModelKey, string> = { gefs: 'GEFS', ecmwf: 'ECMWF' };
+
+/** Colour of the other ensemble's mean when comparing models */
+export const COMPARE_COLOR = '#7cc7ff';
+
+/** Ensembles available in the data, in display order */
+export function availableModels(data: MjoData): Partial<Record<ModelKey, Forecast>> {
+    return data.forecasts && Object.keys(data.forecasts).length ? data.forecasts : { gefs: data.forecast };
+}
+
+/** The first `days` + 1 forecast days (day 0..days) of one ensemble */
+export function truncateForecast(f: Forecast, days: number): Forecast {
+    const n = days + 1;
+    return {
+        ...f,
+        dates: f.dates.slice(0, n),
+        mean: f.mean.slice(0, n),
+        members: f.members.map(m => m.slice(0, n)),
+    };
+}
+
+/** A copy of the data whose `forecast` is the chosen ensemble, cut to `days` */
+export function withForecast(data: MjoData, model: ModelKey, days: number): MjoData {
+    const f = availableModels(data)[model] || data.forecast;
+    return { ...data, forecast: truncateForecast(f, days) };
 }
 
 /** All selectable days: analysis history followed by the forecast days. */

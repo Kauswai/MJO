@@ -122,12 +122,29 @@
                 {/if}
             {/each}
 
+            <!-- the other ensemble's mean, for comparison -->
+            {#if compareTrack.length > 1}
+                <polyline class="compare" style:stroke={COMPARE_COLOR} points={pointsAttr(compareTrack.map(s => [s.x, s.y]))} />
+                {#each compareTrack.slice(1) as s}
+                    <circle
+                        class="compare-dot"
+                        style:fill={COMPARE_COLOR}
+                        cx={px(s.x)}
+                        cy={py(s.y)}
+                        r="3.5"
+                        on:pointerenter={e => showTip(e, compareTip(s))}
+                        on:pointerleave={() => (hover = null)}
+                    />
+                {/each}
+            {/if}
+
             <!-- ensemble mean -->
             {#if showMean && meanTrack.length > 1}
                 <polyline class="mean" points={pointsAttr(meanTrack.map(s => [s.x, s.y]))} />
                 {#each meanTrack.slice(1) as s, i}
                     <g
                         class="mean-dot"
+                        style:opacity={(leadOf(s.date) ?? 0) > 10 ? 0.65 : 1}
                         on:pointerenter={e => showTip(e, stateTip(s))}
                         on:pointerleave={() => (hover = null)}
                         on:click={() => !moved && dispatch('select', s.date)}
@@ -184,6 +201,7 @@
     import { createEventDispatcher } from 'svelte';
 
     import {
+        COMPARE_COLOR,
         PHASE_REGIONS,
         amplitude,
         convexHull,
@@ -192,7 +210,7 @@
         phaseOf,
     } from './mjo';
 
-    import type { MjoData, MjoState, RmmDay } from './mjo';
+    import type { Forecast, MjoData, MjoState, RmmDay } from './mjo';
 
     export let data: MjoData;
     export let timeline: MjoState[];
@@ -203,6 +221,8 @@
     export let showSpread = true;
     export let showBom = false;
     export let highlightPhase: number | null = null;
+    /** Another ensemble whose mean is drawn for comparison */
+    export let compare: Forecast | null = null;
 
     const dispatch = createEventDispatcher<{ select: string; phase: number | null }>();
 
@@ -245,6 +265,7 @@
     $: forecastStates = timeline.filter(s => s.kind === 'forecast');
     $: meanTrack = latest ? [latest, ...forecastStates] : forecastStates;
     $: memberTracks = buildMemberTracks(data, latest);
+    $: compareTrack = buildCompareTrack(compare, latest);
     $: selected = timeline.find(s => s.date === selectedDate) || latest;
     $: selectedForecastIdx = selected && selected.kind === 'forecast' ? forecastStates.indexOf(selected) : null;
     $: spreadHull = forecastStates.length
@@ -285,6 +306,24 @@
         });
     }
 
+    function buildCompareTrack(f: Forecast | null, last: MjoState | null): MjoState[] {
+        if (!f || !last) {
+            return [];
+        }
+        const fc = f.dates
+            .map((date, i) => ({ date, x: f.mean[i][0], y: f.mean[i][1], kind: 'forecast' as const }))
+            .filter(s => s.date > last.date);
+        return [last, ...fc];
+    }
+
+    function compareTip(s: MjoState): string {
+        const lead = compare ? compare.dates.indexOf(s.date) : -1;
+        return (
+            `<b>${formatDate(s.date)}</b> · ${compare?.model} mean, day +${lead}<br>` +
+            `Phase <b>${phaseOf(s.x, s.y)}</b> ${isActive(s.x, s.y) ? '' : '(weak)'}, amplitude ${amplitude(s.x, s.y).toFixed(2)}`
+        );
+    }
+
     function bomPoints(days: RmmDay[], from: string | undefined): [number, number][] {
         return days.filter(d => !from || d.d >= from).map(d => [d.x, d.y]);
     }
@@ -312,7 +351,7 @@
         const amp = amplitude(s.x, s.y);
         const phase = phaseOf(s.x, s.y);
         const lead = leadOf(s.date);
-        const kind = s.kind === 'forecast' ? `GEFS mean, day +${lead}` : 'Analysis';
+        const kind = s.kind === 'forecast' ? `${data.forecast.model} mean, day +${lead}` : 'Analysis';
         return (
             `<b>${formatDate(s.date)}</b> · ${kind}<br>` +
             `Phase <b>${phase}</b> ${isActive(s.x, s.y) ? '' : '(weak)'}<br>` +
@@ -532,6 +571,17 @@
         stroke-width: 3;
         stroke-linejoin: round;
         pointer-events: none;
+    }
+    .compare {
+        fill: none;
+        stroke-width: 2;
+        stroke-dasharray: 5 3;
+        opacity: 0.9;
+        pointer-events: none;
+    }
+    .compare-dot {
+        stroke: #10151c;
+        stroke-width: 0.5;
     }
     .mean-dot {
         cursor: pointer;

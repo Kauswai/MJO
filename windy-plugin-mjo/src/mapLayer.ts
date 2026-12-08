@@ -146,7 +146,7 @@ export class MjoMapLayer {
         const tooltip =
             `<b>MJO phase ${phase}</b> – ${PHASE_REGIONS[phase]}<br>` +
             `Amplitude ${amp.toFixed(2)}${active ? '' : ' (weak)'}<br>` +
-            `${formatDate(state.date)} · ${state.kind === 'forecast' ? 'GEFS ensemble mean' : 'analysis'}`;
+            `${formatDate(state.date)} · ${state.kind === 'forecast' ? 'ensemble mean forecast' : 'analysis'}`;
 
         const envelopes: [number, string, string][] = [
             [centre, ENHANCED_COLOR, 'Enhanced convection'],

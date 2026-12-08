@@ -11,8 +11,12 @@ A [Windy.com](https://www.windy.com) plugin that shows the **Madden–Julian Osc
 - **Current position**: latest analysis (yesterday's daily mean) shown as the white
   "now" dot in the diagram, as the phase badge in the pane, and as the enhanced/suppressed
   convective envelopes along the equator on the **main Windy map**.
-- **GEFS 31‑member ensemble forecast to +7 days**: member trajectories (orange), ensemble
-  mean (yellow, numbered by forecast day), spread cloud, and per‑phase member probabilities.
+- **Two ensembles, up to 15 days**: NOAA **GEFS** (31 members) and **ECMWF ENS** (50 members,
+  from ECMWF open data). Switch between them above the diagram; each has its own member
+  trajectories (orange), ensemble mean (yellow, numbered by forecast day), spread cloud and
+  per‑phase member probabilities. *Compare* overlays the other model's mean (dashed blue),
+  and the notes say whether the two agree. A range selector shows 7, 10 or 15 days; days
+  beyond ~10 are drawn fainter because their skill is lower.
   On the map: ensemble‑mean track of the envelope centre plus each member's position.
 - **Follows Windy's timeline**: scrub the timeline and the map/diagram jump to that day.
 - Optional overlay of the **official BoM RMM** series and of the **8 phase regions** on the map.
@@ -38,7 +42,8 @@ A [Windy.com](https://www.windy.com) plugin that shows the **Madden–Julian Osc
 │ pipeline/mjo_pipeline.py                               │       │ windy-plugin-mjo  │
 │  • CPC blended OLR (NOAA PSL OPeNDAP)                   │       │  fetch mjo.json   │
 │  • GEFS control analyses U850/U200 (AWS open data)     │──────▶│  phase diagram    │
-│  • GEFS 31 members, 0–192 h, OLR/U850/U200 (AWS)       │ Pages │  map overlay      │
+│  • GEFS 31 members, 0–384 h, OLR/U850/U200 (AWS)       │ Pages │  map overlay      │
+│  • ECMWF ENS 50 members, 0–360 h, ttr/U850/U200 (GCS)  │       │                   │
 │  • WH04 RMM projection → mjo.json                      │ (CORS)│                   │
 └────────────────────────────────────────────────────────┘       └───────────────────┘
 ```
@@ -124,4 +129,9 @@ python pipeline/mjo_pipeline.py --out public/mjo.json --cache .cache
 - Gottschalck, J. et al. (2010), *BAMS* 91, 1247–1258
 
 `mjo.json` format: `analysis.days[] {d, x: RMM1, y: RMM2}`, `bom.days[]` (same),
-`forecast {init, dates[], memberNames[], members[member][day] = [RMM1, RMM2], mean[day]}`.
+`forecasts.gefs` / `forecasts.ecmwf` `{model, init, dates[], memberNames[], members[member][day] = [RMM1, RMM2], mean[day]}`
+(`forecast` = the GEFS entry, kept for older plugin versions), `commentary` (NOAA CPC).
+
+ECMWF ENS: daily OLR is the 24 h difference of accumulated top net thermal radiation (`ttr`),
+daily winds the mean of the 00Z and 12Z fields; its OLR bias is removed against the
+CPC‑anchored GEFS mean on the first common day. ECMWF open data is © ECMWF, CC BY 4.0.

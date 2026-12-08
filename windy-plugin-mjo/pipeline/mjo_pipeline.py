@@ -9,8 +9,10 @@ Produces a small JSON file (mjo.json) that the Windy plugin loads. It contains:
                 The few most recent days that CPC OLR does not cover yet are
                 filled with bias-corrected GEFS 0-24 h OLR.
   * bom       - the official BoM RMM series (lagged ~1-2 weeks), when reachable.
-  * forecast  - GEFS 31-member ensemble RMM forecast, from the latest 00Z run,
-                for the init day and the following 7 days.
+  * forecasts - ensemble RMM forecasts out to 15 days:
+                  gefs  - NOAA GEFS, 31 members, latest 00Z run
+                  ecmwf - ECMWF IFS ENS open data, 50 members, latest 00Z/12Z run
+                (`forecast` repeats the GEFS entry for older plugin versions)
 
 Method (Wheeler & Hendon 2004, Gottschalck et al. 2010 for forecasts):
   1. 15S-15N mean of OLR, U850, U200 on a 2.5 degree longitude grid (144 points)
@@ -83,6 +85,17 @@ GEFS_MEMBERS = ['gec00'] + [f'gep{i:02d}' for i in range(1, 31)]
 LAT_ROWS_2P5 = slice(30, 43)
 # GEFS 0.5 degree grid (361 x 720, 90 -> -90, 0 -> 359.5): 15N..15S = rows 150..210
 LAT_ROWS_0P5 = slice(150, 211)
+# ECMWF 0.25 degree grid (721 x 1440, 90 -> -90): 15N..15S = rows 300..420
+LAT_ROWS_0P25 = slice(300, 421)
+
+# ECMWF open data (CC-BY-4.0). Google Cloud mirror first: the AWS mirror throttles
+# (HTTP 503 SlowDown) and data.ecmwf.int asks users to limit parallel downloads.
+ECMWF_MIRRORS = (
+    'https://storage.googleapis.com/ecmwf-open-data',
+    'https://data.ecmwf.int/forecasts',
+)
+ECMWF_LAST_STEP = 360  # ENS open data runs to +15 days
+ECMWF_MEMBERS = 50  # perturbed members 1..50
 
 VARS = ('olr', 'u850', 'u200')
 GRIB_MATCH = {
@@ -93,7 +106,7 @@ GRIB_MATCH = {
 
 WINDOW = 120  # days, mean removed before projection
 ANALYSIS_DAYS_OUT = 90  # days of analysis written to the json
-FORECAST_DAYS = 7  # days after the init day
+FORECAST_DAYS = 15  # days after the init day
 OLR_BIAS_DAYS = 21  # days used to estimate the GEFS-vs-CPC OLR bias
 
 # Linear map from raw EOF projections to the official BoM RMM scale (the EOF file
@@ -526,16 +539,21 @@ class GefsReader:
             os.replace(tmp, cf)
         return {v: cached[v] for v in variables}
 
-    def prune(self, keep_days: int = 260):
+    def prune(self, keep_days: int = 260, keep_forecast_days: int = 3):
+        """Analyses (control f000) and the control's 0-24 h OLR are reused for months;
+        other forecast files only by a rerun of the same cycle."""
         if not self.cache_dir:
             return
-        cutoff = utcnow() - dt.timedelta(days=keep_days)
+        now = utcnow()
         for f in self.cache_dir.glob('*.npz'):
             try:
-                if dt.datetime.strptime(f.name[:10], '%Y%m%d%H') < cutoff:
-                    f.unlink()
+                t = dt.datetime.strptime(f.name[:10], '%Y%m%d%H')
             except ValueError:
-                pass
+                continue
+            _, member, fh = f.stem.split('_')
+            reused = member == 'gec00' and int(fh[1:]) <= 24
+            if now - t > dt.timedelta(days=keep_days if reused else keep_forecast_days):
+                f.unlink()
 
 
 def latest_gefs_init(reader: GefsReader, max_lead: int) -> dt.datetime:
@@ -589,6 +607,140 @@ def gefs_member_forecast(reader: GefsReader, init: dt.datetime, member: str, nda
     return out
 
 
+def reduce_0p25(values: np.ndarray) -> np.ndarray:
+    """(721, 1440) global 0.25deg field -> 15S-15N mean on 144 x 2.5deg longitudes."""
+    band = values[LAT_ROWS_0P25].mean(axis=0)  # (1440,)
+    # box mean over +-1.25 deg: 11 points, the two edge points half-weighted
+    kernel = np.r_[0.5, np.ones(9), 0.5] / 10
+    padded = np.concatenate([band[-5:], band, band[:5]])
+    return np.convolve(padded, kernel, mode='valid')[::10]
+
+
+class EcmwfReader:
+    """Reads u850/u200/ttr of the ENS perturbed members from ECMWF open data,
+    one byte range per message, guided by the JSON .index files."""
+
+    def __init__(self, cache_dir: Path | None):
+        self.cache_dir = cache_dir
+        if cache_dir:
+            cache_dir.mkdir(parents=True, exist_ok=True)
+        self._index: dict[tuple, dict] = {}
+        self._index_lock = threading.Lock()
+        self.base = ECMWF_MIRRORS[0]
+
+    def url(self, init: dt.datetime, step: int, base: str | None = None) -> str:
+        b = base or self.base
+        return f'{b}/{init:%Y%m%d}/{init:%H}z/ifs/0p25/enfo/{init:%Y%m%d%H}0000-{step}h-enfo-ef'
+
+    def exists(self, init: dt.datetime, step: int) -> bool:
+        for base in ECMWF_MIRRORS:
+            try:
+                r = session().head(self.url(init, step, base) + '.index', timeout=30)
+                if r.status_code == 200:
+                    self.base = base
+                    return True
+            except requests.RequestException:
+                pass
+        return False
+
+    def index(self, init: dt.datetime, step: int) -> dict:
+        """(param, level, number) -> (offset, length) for one step file."""
+        key = (init, step)
+        with self._index_lock:
+            if key in self._index:
+                return self._index[key]
+        entries = {}
+        for line in http_get(self.url(init, step) + '.index').text.splitlines():
+            e = json.loads(line)
+            if e.get('type') != 'pf':
+                continue
+            if e['param'] == 'u' and e.get('levelist') in ('850', '200'):
+                name = 'u' + e['levelist']
+            elif e['param'] == 'ttr':
+                name = 'ttr'
+            else:
+                continue
+            entries[(name, int(e['number']))] = (e['_offset'], e['_length'])
+        with self._index_lock:
+            self._index[key] = entries
+        return entries
+
+    def read(self, init: dt.datetime, member: int, step: int, variables: tuple[str, ...]) -> dict:
+        cf = self.cache_dir / f'ec_{init:%Y%m%d%H}_{member:02d}_s{step:03d}.npz' if self.cache_dir else None
+        cached: dict[str, np.ndarray] = {}
+        if cf and cf.exists():
+            with np.load(cf) as z:
+                cached = {k: z[k] for k in z.files}
+        missing = [v for v in variables if v not in cached]
+        if missing:
+            idx = self.index(init, step)
+            for var in missing:
+                if var == 'ttr' and step == 0:  # accumulations start at zero
+                    cached[var] = np.zeros(144, dtype=np.float32)
+                    continue
+                off, length = idx[(var, member)]
+                buf = fetch_grib_message(self.url(init, step) + '.grib2', off, off + length - 1)
+                cached[var] = reduce_0p25(decode_grib(buf)).astype(np.float32)
+            if cf:
+                tmp = cf.with_suffix('.tmp.npz')
+                np.savez(tmp, **cached)
+                os.replace(tmp, cf)
+        return {v: cached[v] for v in variables}
+
+    def prune(self, keep_days: int = 3):
+        if not self.cache_dir:
+            return
+        cutoff = utcnow() - dt.timedelta(days=keep_days)
+        for f in self.cache_dir.glob('ec_*.npz'):
+            try:
+                if dt.datetime.strptime(f.name[3:13], '%Y%m%d%H') < cutoff:
+                    f.unlink()
+            except ValueError:
+                pass
+
+
+def latest_ecmwf_init(reader: EcmwfReader) -> dt.datetime | None:
+    """Most recent 00Z/12Z ENS run that has reached +360 h."""
+    now = utcnow()
+    t = dt.datetime(now.year, now.month, now.day, 12 if now.hour >= 12 else 0)
+    for _ in range(6):
+        if reader.exists(t, ECMWF_LAST_STEP):
+            return t
+        t -= dt.timedelta(hours=12)
+    return None
+
+
+def ecmwf_days(init: dt.datetime) -> tuple[list[dt.date], int]:
+    """UTC days fully covered by the run, and the step at which the first one starts."""
+    offset = (24 - init.hour) % 24
+    first = (init + dt.timedelta(hours=offset)).date()
+    n = (ECMWF_LAST_STEP - offset) // 24
+    return daterange(first, first + dt.timedelta(days=n - 1)), offset
+
+
+def ecmwf_member_forecast(reader: EcmwfReader, init: dt.datetime, member: int) -> list[dict]:
+    """Daily means for one member: u from the 00Z and 12Z fields of each UTC day,
+    OLR from the 24 h difference of accumulated top net thermal radiation."""
+    days, offset = ecmwf_days(init)
+    out = []
+    ttr_prev = reader.read(init, member, offset, ('ttr',))['ttr']
+    for k in range(len(days)):
+        s = offset + 24 * k
+        w0 = reader.read(init, member, s, ('u850', 'u200'))
+        w1 = reader.read(init, member, s + 12, ('u850', 'u200'))
+        ttr = reader.read(init, member, s + 24, ('ttr',))['ttr']
+        out.append(
+            {
+                'u850': (w0['u850'] + w1['u850']) / 2,
+                'u200': (w0['u200'] + w1['u200']) / 2,
+                # ttr is downward-positive (negative), accumulated in J m-2
+                'olr': -(ttr - ttr_prev) / 86400.0,
+            }
+        )
+        ttr_prev = ttr
+    return out
+
+
 # --------------------------------------------------------------------------------------
 # RMM
 # --------------------------------------------------------------------------------------
@@ -631,6 +783,25 @@ class Projector:
         return pcs @ self.calibration.T
 
 
+def forecast_rmm(
+    projector: 'Projector',
+    clim: dict,
+    hist_days: list[dt.date],
+    anom_hist: dict,
+    fc_days: list[dt.date],
+    fc_fields: list[dict],
+) -> np.ndarray:
+    """RMM of one member's forecast days. The 120-day mean before each forecast day
+    uses the analysis up to the day before the forecast starts, then forecast days."""
+    anom_fc = {
+        v: np.array([fc_fields[k][v] - clim[v][clim_index(d)] for k, d in enumerate(fc_days)])
+        for v in VARS
+    }
+    n_hist = hist_days.index(fc_days[0]) if fc_days[0] in hist_days else len(hist_days)
+    tail = {v: np.concatenate([anom_hist[v][:n_hist][-WINDOW:], anom_fc[v]]) for v in VARS}
+    return projector.rmm(tail)[WINDOW:]
+
+
 def anomalies_for(days: list[dt.date], fields: dict[dt.date, dict], clim: dict) -> dict:
     return {
         v: np.array([fields[d][v] - clim[v][clim_index(d)] for d in days]) for v in VARS
@@ -645,8 +816,9 @@ def daterange(a: dt.date, b: dt.date) -> list[dt.date]:
     return [a + dt.timedelta(days=k) for k in range((b - a).days + 1)]
 
 
-def run(out_path: Path, cache: Path | None, workers: int = 24) -> dict:
+def run(out_path: Path, cache: Path | None, workers: int = 24, ecmwf_members: int = ECMWF_MEMBERS) -> dict:
     reader = GefsReader(cache / 'gefs' if cache else None)
+    ec_reader = EcmwfReader(cache / 'ecmwf' if cache else None)
     projector = Projector(cache / 'ceof.nc' if cache else None)
     clim = load_climatology()
     nfc = FORECAST_DAYS + 1
@@ -680,26 +852,48 @@ def run(out_path: Path, cache: Path | None, workers: int = 24) -> dict:
         anom_hist = anomalies_for(hist_days, fields, clim)
         rmm_hist = projector.rmm(anom_hist)
 
-        # ---- ensemble forecast
-        log(f'forecast: {len(GEFS_MEMBERS)} members x {nfc} days')
+        # ---- GEFS ensemble forecast
+        log(f'GEFS forecast: {len(GEFS_MEMBERS)} members x {nfc} days')
         futs = {m: pool.submit(gefs_member_forecast, reader, init, m, nfc) for m in GEFS_MEMBERS}
         fc_days = daterange(d0, d0 + dt.timedelta(days=nfc - 1))
         members = []
+        gefs_olr_mean = np.zeros((nfc, 144))  # bias-corrected, anchors the ECMWF OLR bias
         for m in GEFS_MEMBERS:
             days_fields = futs[m].result()
-            for f in days_fields:
+            for k, f in enumerate(days_fields):
                 f['olr'] = f['olr'] - olr_bias
-            anom_fc = {
-                v: np.array([days_fields[k][v] - clim[v][clim_index(d)] for k, d in enumerate(fc_days)])
-                for v in VARS
-            }
-            # the 120-day mean for forecast days spans the analysis + earlier forecast days
-            tail = {v: np.concatenate([anom_hist[v][-WINDOW:], anom_fc[v]]) for v in VARS}
-            members.append(projector.rmm(tail)[WINDOW:])
+                gefs_olr_mean[k] += f['olr'] / len(GEFS_MEMBERS)
+            members.append(forecast_rmm(projector, clim, hist_days, anom_hist, fc_days, days_fields))
+
+        # ---- ECMWF ensemble forecast
+        ecmwf = None
+        ec_init = latest_ecmwf_init(ec_reader) if ecmwf_members else None
+        if ec_init is None:
+            log('ECMWF ENS: no complete run found, skipping')
+        else:
+            try:
+                ec_days, _ = ecmwf_days(ec_init)
+                log(f'ECMWF ENS {ec_init:%Y-%m-%d %HZ}: {ecmwf_members} members x {len(ec_days)} days ({ec_reader.base})')
+                numbers = list(range(1, ecmwf_members + 1))
+                futs = {n: pool.submit(ecmwf_member_forecast, ec_reader, ec_init, n) for n in numbers}
+                ec_fields = {n: futs[n].result() for n in numbers}
+                # OLR bias against the (CPC-anchored) GEFS mean on the first common day
+                common = next(d for d in ec_days if d in fc_days)
+                k_ec, k_gefs = ec_days.index(common), fc_days.index(common)
+                ec_mean0 = np.mean([ec_fields[n][k_ec]['olr'] for n in numbers], axis=0)
+                ec_bias = ec_mean0 - gefs_olr_mean[k_gefs]
+                ec_members = []
+                for n in numbers:
+                    for f in ec_fields[n]:
+                        f['olr'] = f['olr'] - ec_bias
+                    ec_members.append(forecast_rmm(projector, clim, hist_days, anom_hist, ec_days, ec_fields[n]))
+                ecmwf = (ec_init, ec_days, np.array(ec_members))
+            except Exception as e:  # ECMWF is an extra: never let it break the GEFS product
+                log(f'ECMWF ENS failed, skipping: {e!r}')
 
     reader.prune()
+    ec_reader.prune()
     members = np.array(members)  # (31, nfc, 2)
-    mean = members.mean(axis=0)
 
     analysis_days = hist_days[WINDOW:]
     bom = load_bom_rmm()
@@ -723,16 +917,25 @@ def run(out_path: Path, cache: Path | None, workers: int = 24) -> dict:
             'source': 'Australian Bureau of Meteorology RMM (official)',
             'days': [{'d': d.isoformat(), 'x': r(x), 'y': r(y)} for d, x, y in bom if d >= bom_cut],
         },
-        'forecast': {
-            'model': 'GEFS',
-            'init': init.strftime('%Y-%m-%dT%H:%MZ'),
-            'dates': [d.isoformat() for d in fc_days],
-            'memberNames': GEFS_MEMBERS,
-            'members': [[[r(p[0]), r(p[1])] for p in m] for m in members],
-            'mean': [[r(p[0]), r(p[1])] for p in mean],
-        },
         'commentary': load_cpc_commentary(),
     }
+
+    def forecast_entry(model, t, days, ens, names):
+        return {
+            'model': model,
+            'init': t.strftime('%Y-%m-%dT%H:%MZ'),
+            'dates': [d.isoformat() for d in days],
+            'memberNames': names,
+            'members': [[[r(p[0]), r(p[1])] for p in m] for m in ens],
+            'mean': [[r(p[0]), r(p[1])] for p in ens.mean(axis=0)],
+        }
+
+    data['forecasts'] = {'gefs': forecast_entry('GEFS', init, fc_days, members, GEFS_MEMBERS)}
+    if ecmwf:
+        ec_init, ec_days, ec_members = ecmwf
+        names = [f'ens{n:02d}' for n in range(1, len(ec_members) + 1)]
+        data['forecasts']['ecmwf'] = forecast_entry('ECMWF ENS', ec_init, ec_days, ec_members, names)
+    data['forecast'] = data['forecasts']['gefs']  # plugin versions before the ECMWF switch
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(data, separators=(',', ':')))
     log(f'wrote {out_path} ({out_path.stat().st_size / 1024:.1f} kB)')
@@ -744,8 +947,10 @@ def main():
     p.add_argument('--out', type=Path, default=Path('public/mjo.json'))
     p.add_argument('--cache', type=Path, default=Path('.cache'))
     p.add_argument('--workers', type=int, default=24)
+    p.add_argument('--ecmwf-members', type=int, default=ECMWF_MEMBERS,
+                   help='ECMWF ENS members to use (0 = skip ECMWF; fewer for quick tests)')
     args = p.parse_args()
-    run(args.out, args.cache, args.workers)
+    run(args.out, args.cache, args.workers, args.ecmwf_members)
 
 
 if __name__ == '__main__':

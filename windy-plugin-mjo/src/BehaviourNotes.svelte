@@ -71,14 +71,16 @@
     import { analyseBehaviour } from './behaviour';
     import { formatDate } from './mjo';
 
-    import type { MjoData, MjoState } from './mjo';
+    import type { Forecast, MjoData, MjoState } from './mjo';
 
     export let data: MjoData;
     export let timeline: MjoState[];
+    /** The other ensemble, for a model comparison line */
+    export let other: Forecast | null = null;
 
     let expanded = false;
 
-    $: notes = analyseBehaviour(data, timeline);
+    $: notes = analyseBehaviour(data, timeline, other);
     $: commentary = data.commentary || null;
     // CPC issues the discussion weekly; flag it when it is more than two weeks old
     $: stale = !!commentary?.issued && Date.now() - Date.parse(commentary.issued) > 15 * 864e5;
