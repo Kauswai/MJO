@@ -16,6 +16,16 @@ A [Windy.com](https://www.windy.com) plugin that shows the **Madden–Julian Osc
   On the map: ensemble‑mean track of the envelope centre plus each member's position.
 - **Follows Windy's timeline**: scrub the timeline and the map/diagram jump to that day.
 - Optional overlay of the **official BoM RMM** series and of the **8 phase regions** on the map.
+- **Behaviour notes** at the bottom of the pane ([src/behaviour.ts](src/behaviour.ts)):
+  - **Past week:** propagation speed (stalling / slow / typical / fast / retrograding, measured
+    as phase-angle rotation against the canonical 30–60-day cycle) and the amplitude trend.
+  - **Recent history:** active episodes over the last 90 days and retrogression events.
+  - **Forecast:** GEFS motion and how far the 31 members agree.
+  - **Why:** likely reasons for the behaviour, with literature links (Kelvin and Rossby wave
+    interference, Maritime Continent barrier, ENSO background, ensemble-mean damping).
+  - **Expert discussion:** the latest MJO paragraphs from NOAA CPC's weekly
+    [Global Tropics Hazards Outlook](https://www.cpc.ncep.noaa.gov/products/precip/CWlink/ghaz/index.php),
+    fetched by the pipeline (public domain).
 
 > Map positions are approximate. RMM only gives the phase angle, which is converted to the
 > longitude of enhanced convection (phase 1 ≈ Africa, 2–3 Indian Ocean, 4–5 Maritime

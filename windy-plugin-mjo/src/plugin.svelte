@@ -143,6 +143,8 @@
             Map envelope positions are approximate (derived from the RMM phase angle).
             Click an octant to highlight its region on the map; scroll / drag the diagram to zoom / pan.
         </div>
+
+        <BehaviourNotes {data} {timeline} />
     {/if}
 
     <details class="settings size-xs">
@@ -176,6 +178,7 @@
         phaseOf,
         setDataUrl,
     } from './mjo';
+    import BehaviourNotes from './BehaviourNotes.svelte';
     import PhaseDiagram from './PhaseDiagram.svelte';
     import config from './pluginConfig';
 

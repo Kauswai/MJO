@@ -29,6 +29,14 @@ export interface MjoData {
         members: [number, number][][];
         mean: [number, number][];
     };
+    /** Latest NOAA CPC Global Tropics Hazards discussion of the MJO (may be missing) */
+    commentary?: {
+        source: string;
+        url: string;
+        issued: string | null;
+        valid: [string, string] | null;
+        paragraphs: string[];
+    } | null;
 }
 
 /** A single RMM state on a given day, with where it came from. */

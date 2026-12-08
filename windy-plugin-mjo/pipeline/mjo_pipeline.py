@@ -65,6 +65,8 @@ EOF_URL = (
 )
 
 BOM_RMM_URL = 'https://www.bom.gov.au/clim_data/IDCKGEM000/rmm.74toRealtime.txt'
+# NOAA CPC Global Tropics Hazards Outlook: weekly expert discussion of the MJO (public domain)
+CPC_GTH_URL = 'https://www.cpc.ncep.noaa.gov/products/precip/CWlink/ghaz/index.php'
 BROWSER_HEADERS = {
     'User-Agent': (
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
@@ -360,6 +362,47 @@ def load_r1_winds(start: dt.date, end: dt.date) -> dict[dt.date, dict[str, np.nd
         for k in range(i1 - i0 + 1):
             out[y0 + dt.timedelta(days=k)] = {var: levels[var][k] for var in UWND_LEVELS}
     return out
+
+
+def load_cpc_commentary() -> dict | None:
+    """MJO paragraphs of CPC's weekly Global Tropics Hazards Outlook discussion."""
+    import html as htmllib
+
+    try:
+        page = http_get(CPC_GTH_URL, headers=BROWSER_HEADERS, timeout=60, tries=3).text
+        disc = page.split('GTH Outlook Discussion', 1)[1]
+
+        def field(label):
+            m = re.search(label + r'.*?<b>\s*([^<]+?)\s*<br>', disc, re.S)
+            return m.group(1).strip() if m else None
+
+        def iso(us):  # 12/01/26 -> 2026-12-01
+            m, d, y = us.strip().split('/')
+            return f'20{y}-{m}-{d}'
+
+        issued = field('Last Updated')
+        valid = field('Valid')
+        body = re.split(r'align="justify"[^>]*>', disc, maxsplit=1)[1].split('</td>', 1)[0]
+        paras = []
+        for chunk in re.split(r'<br\s*/?>', body):
+            text = htmllib.unescape(re.sub(r'<[^>]+>', ' ', chunk)).replace('\ufeff', '')
+            text = re.sub(r'\s+', ' ', text).strip()
+            if text:
+                paras.append(text)
+        mjo = [t for t in paras if re.search(r'\bMJO\b|Madden|\bRMM\b', t)][:2]
+        if not mjo:
+            return None
+        log(f'CPC commentary issued {issued}')
+        return {
+            'source': 'NOAA CPC Global Tropics Hazards Outlook',
+            'url': CPC_GTH_URL,
+            'issued': iso(issued) if issued else None,
+            'valid': [iso(v) for v in valid.split('-')] if valid else None,
+            'paragraphs': mjo,
+        }
+    except Exception as e:  # commentary is optional
+        log(f'CPC commentary not available: {e}')
+        return None
 
 
 def load_bom_rmm() -> list[tuple[dt.date, float, float]]:
@@ -688,6 +731,7 @@ def run(out_path: Path, cache: Path | None, workers: int = 24) -> dict:
             'members': [[[r(p[0]), r(p[1])] for p in m] for m in members],
             'mean': [[r(p[0]), r(p[1])] for p in mean],
         },
+        'commentary': load_cpc_commentary(),
     }
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(data, separators=(',', ':')))
