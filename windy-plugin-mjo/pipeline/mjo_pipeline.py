@@ -474,9 +474,12 @@ def decode_grib(buf: bytes) -> np.ndarray:
             vals = eccodes.codes_get_values(gid).reshape(nj, ni)
             if eccodes.codes_get(gid, 'jScansPositively'):
                 vals = vals[::-1]
+            lon0 = eccodes.codes_get(gid, 'longitudeOfFirstGridPointInDegrees')
         finally:
             eccodes.codes_release(gid)
-    return vals
+    # global grids are reduced on 0..360E; ECMWF open data starts at 180E (-180)
+    shift = round((-lon0 % 360) / (360 / ni)) % ni
+    return np.roll(vals, -shift, axis=1) if shift else vals
 
 
 def fetch_grib_message(url: str, start: int, end: int | str) -> bytes:
@@ -666,7 +669,7 @@ class EcmwfReader:
         return entries
 
     def read(self, init: dt.datetime, member: int, step: int, variables: tuple[str, ...]) -> dict:
-        cf = self.cache_dir / f'ec_{init:%Y%m%d%H}_{member:02d}_s{step:03d}.npz' if self.cache_dir else None
+        cf = self.cache_dir / f'ec2_{init:%Y%m%d%H}_{member:02d}_s{step:03d}.npz' if self.cache_dir else None
         cached: dict[str, np.ndarray] = {}
         if cf and cf.exists():
             with np.load(cf) as z:
@@ -690,10 +693,12 @@ class EcmwfReader:
     def prune(self, keep_days: int = 3):
         if not self.cache_dir:
             return
+        for f in self.cache_dir.glob('ec_*.npz'):  # v1 cache: longitudes were not re-centred
+            f.unlink()
         cutoff = utcnow() - dt.timedelta(days=keep_days)
-        for f in self.cache_dir.glob('ec_*.npz'):
+        for f in self.cache_dir.glob('ec2_*.npz'):
             try:
-                if dt.datetime.strptime(f.name[3:13], '%Y%m%d%H') < cutoff:
+                if dt.datetime.strptime(f.name[4:14], '%Y%m%d%H') < cutoff:
                     f.unlink()
             except ValueError:
                 pass
