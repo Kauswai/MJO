@@ -1,17 +1,27 @@
 # MJO
 
-Windy.com plugin showing the Madden–Julian Oscillation: interactive RMM phase diagram,
-current MJO position on the map and the GEFS 31-member ensemble forecast up to 7 days.
+Windy.com plugin for the Madden–Julian Oscillation. It shows:
 
-- Plugin + data pipeline: [windy-plugin-mjo/](windy-plugin-mjo/README.md)
+- an interactive RMM phase diagram;
+- the current MJO position on the map, following Windy's timeline;
+- GEFS (31‑member) and ECMWF (50‑member) ensemble forecasts up to 15 days;
+- automatic notes on how the MJO is behaving, with sources and NOAA CPC's weekly
+  discussion.
+
+- Plugin, data pipeline and full documentation: [windy-plugin-mjo/](windy-plugin-mjo/README.md)
 - Daily data: <https://kauswai.github.io/MJO/mjo.json> (built by `.github/workflows/update-mjo-data.yml`)
 
-## Install in Windy (no local server)
+## Install in Windy
 
-Log in to Windy, then open:
+**Published version (1.1.1, public):**
+<https://windy-plugins.com/10306513/windy-plugin-mjo/1.1.1/plugin.min.js>
 
-**<https://www.windy.com/dev/kauswai.github.io/MJO/plugin.js>**
+**Latest build from this repo:** log in to Windy, then open
+**<https://www.windy.com/dev/kauswai.github.io/MJO/plugin.js>**.
 
-Windy installs the plugin to your account and opens it. It stays in your Windy menu and
-loads the latest build from GitHub Pages each time. A push to the plugin source rebuilds
-`plugin.js` on Pages (`update-mjo-data.yml`; on a push the data is kept, not recomputed). `npm start` + `windy.com/dev/localhost:9999/plugin.js` is only needed while developing.
+- Windy installs the plugin to your account and opens it. It stays in your Windy menu and
+  loads the latest build from GitHub Pages each time.
+- A push to the plugin source rebuilds `plugin.js` on Pages (`update-mjo-data.yml`); on a
+  push the data is kept, not recomputed.
+- `npm start` plus `windy.com/dev/localhost:9999/plugin.js` is only needed while
+  developing.
