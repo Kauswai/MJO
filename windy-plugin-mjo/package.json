@@ -19,7 +19,7 @@
         "rmm"
     ],
     "author": "Kauswai",
-    "license": "ISC",
+    "license": "GPL-3.0-or-later",
     "homepage": "https://docs.windy-plugins.com/",
     "dependencies": {
         "@windycom/plugin-devtools": "^3.0.3"

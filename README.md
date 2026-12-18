@@ -25,3 +25,14 @@ Windy.com plugin for the Madden–Julian Oscillation. It shows:
   push the data is kept, not recomputed.
 - `npm start` plus `windy.com/dev/localhost:9999/plugin.js` is only needed while
   developing.
+
+## Licence
+
+- **Code** (the plugin, the Python pipeline and the workflows): © 2026 Kauswai, licensed
+  under the [GNU General Public License v3.0 or later](LICENSE). You may use, change and
+  share it, but a distributed modified version must also be released under the GPL with its
+  source.
+- **Data** (`mjo.json` and the files the pipeline downloads) is **not** covered by the GPL.
+  Each source keeps its own terms: ECMWF open data is CC BY 4.0 (credit ECMWF), NOAA data
+  and CPC text are US public domain, and the BoM RMM series and the pyMTDG EOFs follow
+  their owners' terms.
