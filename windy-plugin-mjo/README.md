@@ -3,7 +3,7 @@
 A [Windy.com](https://www.windy.com) plugin for the **Madden–Julian Oscillation (MJO)**: where it
 is now, how it has been behaving, and where two leading ensembles take it over the next 15 days.
 
-**Install:** <https://windy-plugins.com/10306513/windy-plugin-mjo/1.1.1/plugin.min.js>
+**Install:** <https://windy-plugins.com/10306513/windy-plugin-mjo/1.1.2/plugin.min.js>
 (published, public; awaiting release to the Windy plugin gallery) ·
 latest build from this repo: <https://www.windy.com/dev/kauswai.github.io/MJO/plugin.js>
 (log in to Windy first).
@@ -257,6 +257,7 @@ References:
 
 ## Changelog
 
+- **1.1.2** (Dec 2026): gallery screenshot; code licensed GPL-3.0-or-later.
 - **1.1.1** (Dec 2026): published as public.
 - **1.1.0** (Dec 2026):
   - ECMWF ENS (50 members) alongside GEFS, with a model switch and compare overlay.
