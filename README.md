@@ -23,8 +23,7 @@ Windy.com plugin for the Madden–Julian Oscillation. It shows:
   loads the latest build from GitHub Pages each time.
 - A push to the plugin source rebuilds `plugin.js` on Pages (`update-mjo-data.yml`); on a
   push the data is kept, not recomputed.
-- `npm start` plus `windy.com/dev/localhost:9999/plugin.js` is only needed while
-  developing.
+- If a previous review install points to a local server, remove it from Windy and install the hosted build above.
 
 ## Licence
 

@@ -18,6 +18,10 @@
         </div>
     {/if}
 
+    {#if mapUnavailable}
+        <div class="mjo-msg">Map overlay unavailable. <button on:click={attachMap}>Retry map</button></div>
+    {/if}
+
     {#if data && latest}
         <!-- current state -->
         <div class="status">
@@ -150,7 +154,7 @@
             </label>
         </div>
 
-        <div class="legend size-xs">
+        <div class="mjo-legend size-xs">
             <span><i style:background={ENHANCED_COLOR} /> enhanced convection / analysis</span>
             <span><i style:background={SUPPRESSED_COLOR} /> suppressed convection</span>
             <span><i style:background="#ffd166" /> ensemble mean (numbers = day)</span>
@@ -181,12 +185,8 @@
 
     <details class="settings size-xs">
         <summary>Data source</summary>
-        <input type="text" bind:value={urlInput} placeholder="https://…/mjo.json" />
-        <div class="settings__row">
-            <button class="button button--variant-orange size-xs" on:click={saveUrl}>Save &amp; reload</button>
-            <button class="button size-xs" on:click={resetUrl}>Default</button>
-        </div>
-        {#if loadedFrom}<div class="muted">Loaded from {loadedFrom}</div>{/if}
+        <a href={DEFAULT_DATA_URL} target="_blank" rel="noopener noreferrer">Hosted MJO data</a>
+        <button class="button size-xs" disabled={loading} on:click={load}>Reload</button>
     </details>
 </section>
 
@@ -205,13 +205,12 @@
         buildTimeline,
         dayTimestamp,
         formatDate,
-        getDataUrl,
+        DEFAULT_DATA_URL,
         isActive,
         isoDay,
         loadMjoData,
         memberPhaseShares,
         phaseOf,
-        setDataUrl,
         truncateForecast,
         withForecast,
     } from './mjo';
@@ -231,8 +230,6 @@
     let firstBuild = true;
     let loading = true;
     let error: string | null = null;
-    let loadedFrom: string | null = null;
-    let urlInput = getDataUrl();
 
     let selectedIndex = -1;
     let highlightPhase: number | null = null;
@@ -257,6 +254,20 @@
     }
 
     let layer: MjoMapLayer | null = null;
+    let mounted = false;
+    let mapUnavailable = false;
+
+    // Windy can mount the menu pane before the map is ready.
+    function attachMap() {
+        if (!mounted || layer) return;
+        try {
+            layer = new MjoMapLayer();
+            mapUnavailable = false;
+        } catch (err) {
+            mapUnavailable = true;
+            console.warn('windy-plugin-mjo: map unavailable', err);
+        }
+    }
     let timestampListener: number | null = null;
 
     // the selected ensemble, cut to the chosen range, drives the diagram, map and notes
@@ -300,10 +311,10 @@
         loading = true;
         error = null;
         try {
-            const res = await loadMjoData();
+            const result = await loadMjoData();
             firstBuild = true;
-            rawData = res.data;
-            loadedFrom = res.url;
+            rawData = result;
+            attachMap();
         } catch (e) {
             error = (e as Error).message;
         } finally {
@@ -378,30 +389,22 @@
         }
     }
 
-    function saveUrl() {
-        setDataUrl(urlInput.trim() || null);
-        load();
-    }
-
-    function resetUrl() {
-        setDataUrl(null);
-        urlInput = getDataUrl();
-        load();
-    }
-
     export const onopen = (_params: unknown) => {
+        attachMap();
         if (!rawData && !loading) {
             load();
         }
     };
 
     onMount(() => {
-        layer = new MjoMapLayer();
-        timestampListener = store.on('timestamp', onTimestamp);
+        mounted = true;
         load();
+        attachMap();
+        timestampListener = store.on('timestamp', onTimestamp);
     });
 
     onDestroy(() => {
+        mounted = false;
         if (timestampListener !== null) {
             store.off(timestampListener);
         }
@@ -573,19 +576,23 @@
             margin-left: 4px;
         }
     }
-    .legend {
+    .mjo-legend {
         display: flex;
         flex-wrap: wrap;
         gap: 4px 12px;
         margin: 8px 0;
-        opacity: 0.85;
+        background: transparent;
+        color: inherit;
+        span {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+        }
         i {
-            display: inline-block;
+            flex: none;
             width: 10px;
             height: 10px;
-            margin-right: 4px;
             border-radius: 2px;
-            vertical-align: -1px;
         }
     }
     .foot {
@@ -599,14 +606,8 @@
             cursor: pointer;
             opacity: 0.7;
         }
-        input {
-            width: 100%;
-            margin: 6px 0;
-        }
-        &__row {
-            display: flex;
-            gap: 6px;
-            margin-bottom: 4px;
+        a {
+            margin-right: 8px;
         }
     }
 

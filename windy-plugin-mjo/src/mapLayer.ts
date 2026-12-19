@@ -6,7 +6,9 @@
  * The RMM index only tells us *where along the equator* the MJO is, so positions are
  * approximate (see convectionLon in mjo.ts).
  */
-import { map } from '@windy/map';
+// Devtools snapshots W.map at import time. Resolve it on each attach so
+// the pane can recover if Windy initializes the map after the menu opens.
+declare const W: { map?: typeof import('@windy/map') };
 
 import {
     PHASE_REGIONS,
@@ -82,6 +84,8 @@ export class MjoMapLayer {
     private group: L.LayerGroup;
 
     constructor() {
+        const map = W.map?.map;
+        if (!map) throw new Error('Windy map is not ready');
         this.group = new L.LayerGroup([]);
         this.group.addTo(map);
     }

@@ -82,7 +82,7 @@ Generated automatically at the bottom of the pane by [src/behaviour.ts](src/beha
 - The **official BoM RMM** series as a dashed overlay. It is lagged by 1–2 weeks, so it is
   mainly useful for comparison.
 - **Phase regions** drawn on the map.
-- The data URL is editable under *Data source*, for running your own pipeline.
+- *Data source* links to the hosted MJO feed and lets you reload it.
 
 ## How it works
 
@@ -160,27 +160,11 @@ The workflows live at the repository root (`.github/workflows/`) and run inside
 4. The data is then at <https://kauswai.github.io/MJO/mjo.json>. That is already the
    plugin's `DEFAULT_DATA_URL` ([src/mjo.ts](src/mjo.ts)).
 
-### 2. Develop the plugin
+### 2. Build and review the plugin
 
-```bash
-npm i
-```
-```bash
-npm run data
-```
-```bash
-npm start
-```
-
-- `npm run data` is optional. It builds `public/mjo.json` locally and needs Python plus
-  `pipeline/requirements.txt`; add `--ecmwf-members 3` to the underlying command for a
-  quick test.
-- `npm start` serves `https://localhost:9999/plugin.js` (plus `mjo.json`).
-
-Open <https://localhost:9999/plugin.js> once and accept the self‑signed certificate. Then
-open <https://www.windy.com/dev/localhost:9999/plugin.js>, or load that URL in
-<https://www.windy.com/developer-mode>. Without a configured data URL the plugin falls back
-to `https://localhost:9999/mjo.json`.
+Run `npm install` and `npm run build` to check the bundle. To review the hosted build,
+open [MJO in Windy](https://www.windy.com/dev/kauswai.github.io/MJO/plugin.js).
+The plugin always uses the hosted feed, including after a previous development install.
 
 On Windows, use `npm run build:win` instead of `npm run build`. `@swc/core` is pinned to
 1.15.47 in `package.json` overrides, because 1.16 fails to load its native binary on some

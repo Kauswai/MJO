@@ -5,11 +5,6 @@
 /** Where the daily pipeline publishes its output (GitHub Pages of this repo). */
 export const DEFAULT_DATA_URL = 'https://kauswai.github.io/MJO/mjo.json';
 
-/** Served by `npm start` (rollup dev server) from public/mjo.json */
-export const DEV_DATA_URL = 'https://localhost:9999/mjo.json';
-
-const DATA_URL_STORAGE_KEY = 'windy-plugin-mjo:data-url';
-
 export interface RmmDay {
     d: string; // YYYY-MM-DD
     x: number; // RMM1
@@ -117,54 +112,18 @@ export const isoDay = (ts: number): string => new Date(ts).toISOString().slice(0
 
 export const dayTimestamp = (iso: string): number => Date.parse(`${iso.slice(0, 10)}T12:00:00Z`);
 
-export function getDataUrl(): string {
-    try {
-        return localStorage.getItem(DATA_URL_STORAGE_KEY) || DEFAULT_DATA_URL;
-    } catch {
-        return DEFAULT_DATA_URL;
+/** Always load the hosted feed, ignoring old development URL preferences. */
+export async function loadMjoData(): Promise<MjoData> {
+    const hour = Math.floor(Date.now() / 3.6e6);
+    const res = await fetch(`${DEFAULT_DATA_URL}?h=${hour}`);
+    if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
     }
-}
-
-export function setDataUrl(url: string | null): void {
-    try {
-        if (url) {
-            localStorage.setItem(DATA_URL_STORAGE_KEY, url);
-        } else {
-            localStorage.removeItem(DATA_URL_STORAGE_KEY);
-        }
-    } catch {
-        /* storage not available */
+    const data = (await res.json()) as MjoData;
+    if (!data?.forecast?.members || !data?.analysis?.days?.length) {
+        throw new Error('Unexpected data format');
     }
-}
-
-/** Loads mjo.json from the configured URL, falling back to the local dev server. */
-export async function loadMjoData(): Promise<{ data: MjoData; url: string }> {
-    const urls = [getDataUrl()];
-    if (!urls.includes(DEV_DATA_URL)) {
-        urls.push(DEV_DATA_URL);
-    }
-    let lastError: unknown = null;
-    for (const url of urls) {
-        if (url.includes('YOUR-GITHUB-USER')) {
-            continue;
-        }
-        try {
-            // bust caches once an hour; the pipeline runs daily
-            const bust = Math.floor(Date.now() / 3.6e6);
-            const res = await fetch(`${url}${url.includes('?') ? '&' : '?'}h=${bust}`);
-            if (!res.ok) {
-                throw new Error(`HTTP ${res.status}`);
-            }
-            const data = (await res.json()) as MjoData;
-            if (!data?.forecast?.members || !data?.analysis?.days) {
-                throw new Error('Unexpected data format');
-            }
-            return { data, url };
-        } catch (e) {
-            lastError = new Error(`${url}: ${(e as Error).message}`);
-        }
-    }
-    throw lastError || new Error('No MJO data URL configured');
+    return data;
 }
 
 export const MODEL_LABELS: Record<ModelKey, string> = { gefs: 'GEFS', ecmwf: 'ECMWF' };
