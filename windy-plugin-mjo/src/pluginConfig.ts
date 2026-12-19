@@ -2,7 +2,7 @@ import type { ExternalPluginConfig } from '@windy/interfaces';
 
 const config: ExternalPluginConfig = {
     name: 'windy-plugin-mjo',
-    version: '1.1.2',
+    version: '1.1.3',
     icon: '🌀',
     title: 'MJO phase & forecast',
     description:

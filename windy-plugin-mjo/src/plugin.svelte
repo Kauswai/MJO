@@ -257,14 +257,26 @@
     let mounted = false;
     let mapUnavailable = false;
 
-    // Windy can mount the menu pane before the map is ready.
+    let waitingForMap = false;
+
+    // Windy can mount the pane before its map is initialised (e.g. when the plugin is
+    // opened from a /plugin/mjo-phase URL at start-up): wait for it, then attach.
     function attachMap() {
         if (!mounted || layer) return;
+        const mapApi = (window as unknown as { W?: { map?: { map?: unknown; whenMapInitialized?: (cb: () => void) => void } } }).W?.map;
+        if (!mapApi?.map && mapApi?.whenMapInitialized && !waitingForMap) {
+            waitingForMap = true;
+            mapApi.whenMapInitialized(() => {
+                waitingForMap = false;
+                attachMap();
+            });
+            return;
+        }
         try {
             layer = new MjoMapLayer();
             mapUnavailable = false;
         } catch (err) {
-            mapUnavailable = true;
+            mapUnavailable = !waitingForMap;
             console.warn('windy-plugin-mjo: map unavailable', err);
         }
     }
