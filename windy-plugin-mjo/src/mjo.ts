@@ -50,6 +50,8 @@ export interface MjoState {
     kind: 'analysis' | 'forecast';
     /** Ensemble member positions, forecast days only */
     members?: [number, number][];
+    /** Ensemble member names matching `members` (e.g. gec00 / gep01 / ens01) */
+    memberNames?: string[];
 }
 
 export const PHASE_REGIONS: Record<number, string> = {
@@ -173,6 +175,7 @@ export function buildTimeline(data: MjoData): MjoState[] {
             y,
             kind: 'forecast',
             members: data.forecast.members.map(m => m[k]),
+            memberNames: data.forecast.memberNames,
         });
     });
     return out;

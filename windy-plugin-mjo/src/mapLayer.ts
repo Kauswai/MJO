@@ -129,7 +129,7 @@ export class MjoMapLayer {
             this.drawTrack(track, state.date);
         }
         if (opts.showMembers && state.members) {
-            this.drawMembers(state.members);
+            this.drawMembers(state.members, state.memberNames);
         }
     }
 
@@ -252,7 +252,18 @@ export class MjoMapLayer {
         }
     }
 
-    private drawMembers(members: [number, number][]): void {
+    private drawMembers(members: [number, number][], memberNames?: string[]): void {
+        const memberLabel = (i: number): string => {
+            const name = memberNames?.[i];
+            if (name === 'gec00') {
+                return 'Control';
+            }
+            if (name) {
+                const suffix = name.replace(/^(?:gep|ens)/, '');
+                return `Member ${suffix || i + 1}`;
+            }
+            return `Member ${i + 1}`;
+        };
         for (const offset of WORLD_COPIES) {
             members.forEach(([x, y], i) => {
                 const lon = unwrapTo(convectionLon(x, y), 0) + offset;
@@ -265,7 +276,7 @@ export class MjoMapLayer {
                         isActive(x, y) ? ENHANCED_COLOR : '#888888',
                         MEMBER_COLOR,
                         isActive(x, y) ? 0.9 : 0.5,
-                        `Member ${i === 0 ? 'control' : i}: phase ${phaseOf(x, y)}, amp ${amplitude(x, y).toFixed(2)}`,
+                        `${memberLabel(i)}: phase ${phaseOf(x, y)}, amp ${amplitude(x, y).toFixed(2)}`,
                     ),
                 );
             });

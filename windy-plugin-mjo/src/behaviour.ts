@@ -209,6 +209,42 @@ function lastRetrogression(days: RmmDay[], minDays = 4): { from: RmmDay; to: Rmm
     return best;
 }
 
+/** Split text into sentences for clause-level negation checks */
+const sentences = (text: string): string[] => text.split(/(?<=[.!?])\s+/);
+
+/** True if CPC discussion notes active Kelvin-wave activity (ignoring negated mentions) */
+export function detectCpcKelvin(text: string): boolean {
+    return sentences(text).some(
+        s =>
+            /\bKelvin\b/i.test(s) &&
+            !/\b(?:no|not|lack(?:ing)?|absent|absence of|little|without|diminish(?:ed|ing)?|dissipat(?:ed|ing)?)\b[^.;]{0,40}\bKelvin\b/i.test(
+                s,
+            ),
+    );
+}
+
+/** Detect an ongoing El Niño / La Niña mention in CPC text, skipping neutral / watch / decay phrasing */
+export function detectCpcEnso(text: string): 'El Niño' | 'La Niña' | null {
+    const active: ('El Niño' | 'La Niña')[] = [];
+    for (const s of sentences(text)) {
+        if (/\bENSO[- ]neutral\b/i.test(s)) {
+            continue;
+        }
+        const negOrNonActive =
+            /\b(?:not|no longer|following|after|end(?:ed|ing)? of|decay(?:ed|ing)? of|demise of|transition(?:ing)? (?:away from|out of|from)|watch|potential|possible|odds|chance|favou?r(?:ed|s|ing)?)\b/i;
+        if (negOrNonActive.test(s) && !/\b(?:ongoing|current(?:ly)?|present(?:ly)?|continu(?:es|ing)|advisory|in place)\b/i.test(s)) {
+            continue;
+        }
+        if (/El Ni[nñ]o/i.test(s)) {
+            active.push('El Niño');
+        }
+        if (/La Ni[nñ]a/i.test(s)) {
+            active.push('La Niña');
+        }
+    }
+    return active.length === 1 ? active[0] : active[0] || null;
+}
+
 const fmtPhase = (s: { x: number; y: number }) =>
     `phase ${phaseOf(s.x, s.y)} (${PHASE_REGIONS[phaseOf(s.x, s.y)]})`;
 
@@ -338,7 +374,7 @@ export function analyseBehaviour(data: MjoData, timeline: MjoState[], other: For
     const inMC = (p: number) => p === 4 || p === 5;
 
     const cpcText = (data.commentary?.paragraphs || []).join(' ');
-    const cpcKelvin = /Kelvin/i.test(cpcText);
+    const cpcKelvin = detectCpcKelvin(cpcText);
     if (motions.includes('fast') || (recent.motion !== 'weak' && recent.maxJump > 25) || cpcKelvin) {
         reasons.push({
             title: 'Kelvin-wave interference',
@@ -401,7 +437,7 @@ export function analyseBehaviour(data: MjoData, timeline: MjoState[], other: For
             sources: [SRC.wh04],
         });
     }
-    const enso = /El Ni[nñ]o/i.test(cpcText) ? 'El Niño' : /La Ni[nñ]a/i.test(cpcText) ? 'La Niña' : null;
+    const enso = detectCpcEnso(cpcText);
     if (enso) {
         reasons.push({
             title: `${enso} background state`,
