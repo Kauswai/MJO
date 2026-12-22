@@ -3,21 +3,27 @@ name: publish-plugin
 on:
     workflow_dispatch:
 
+permissions:
+    contents: read
+
 jobs:
     publish-plugin:
         runs-on: ubuntu-latest
         defaults:
             run:
                 working-directory: windy-plugin-mjo
-        env:
-            WINDY_API_KEY: '${{ secrets.WINDY_API_KEY }}'
         steps:
             - uses: actions/checkout@v7
+              with:
+                  persist-credentials: false
             - name: Build
               run: |
-                  npm install
+                  npm ci
                   npm run build
             - name: Publish Plugin
+              # only this step sees the key, not npm packages
+              env:
+                  WINDY_API_KEY: '${{ secrets.WINDY_API_KEY }}'
               run: |
                   if [ -z "$WINDY_API_KEY" ]; then
                     echo "Secret WINDY_API_KEY is not configured" >&2

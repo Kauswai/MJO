@@ -30,7 +30,7 @@
                 {r.text}
                 <span class="src">
                     {#each r.sources as s, i}
-                        {i ? '; ' : ''}<a href={s.url} target="_blank" rel="noopener noreferrer">{s.label}</a>
+                        {i ? '; ' : ''}<a href={safeUrl(s.url)} target="_blank" rel="noopener noreferrer">{s.label}</a>
                     {/each}
                 </span>
             </div>
@@ -55,7 +55,7 @@
                 </span>
             {/if}
             <div class="src">
-                Source: <a href={commentary.url} target="_blank" rel="noopener noreferrer">{commentary.source}</a>
+                Source: <a href={safeUrl(commentary.url)} target="_blank" rel="noopener noreferrer">{commentary.source}</a>
                 (U.S. government work, public domain)
             </div>
         </div>
@@ -70,6 +70,7 @@
 <script lang="ts">
     import { analyseBehaviour } from './behaviour';
     import { formatDate } from './mjo';
+    import { safeUrl } from './safeText';
 
     import type { Forecast, MjoData, MjoState } from './mjo';
 

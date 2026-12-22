@@ -192,7 +192,7 @@
 
     {#if hover}
         <div class="tip" style:left="{hover.left}px" style:top="{hover.top}px">
-            {@html hover.html}
+            <TipLines lines={hover.lines} />
         </div>
     {/if}
 </div>
@@ -209,7 +209,10 @@
         isActive,
         phaseOf,
     } from './mjo';
+    import { b, line, small } from './safeText';
+    import TipLines from './TipLines.svelte';
 
+    import type { TipLine } from './safeText';
     import type { Forecast, MjoData, MjoState, RmmDay } from './mjo';
 
     export let data: MjoData;
@@ -231,7 +234,7 @@
     let wrapper: HTMLDivElement;
     let view = { cx: 0, cy: 0, r: 4 };
     let userMovedView = false;
-    let hover: { left: number; top: number; html: string } | null = null;
+    let hover: { left: number; top: number; lines: TipLine[] } | null = null;
     let hoverPhase: number | null = null;
 
     // ---- coordinate transforms (data units -> svg units)
@@ -316,12 +319,16 @@
         return [last, ...fc];
     }
 
-    function compareTip(s: MjoState): string {
+    function compareTip(s: MjoState): TipLine[] {
         const lead = compare ? compare.dates.indexOf(s.date) : -1;
-        return (
-            `<b>${formatDate(s.date)}</b> · ${compare?.model} mean, day +${lead}<br>` +
-            `Phase <b>${phaseOf(s.x, s.y)}</b> ${isActive(s.x, s.y) ? '' : '(weak)'}, amplitude ${amplitude(s.x, s.y).toFixed(2)}`
-        );
+        return [
+            line(b(formatDate(s.date)), ` · ${compare?.model} mean, day +${lead}`),
+            line(
+                'Phase ',
+                b(`${phaseOf(s.x, s.y)}`),
+                `${isActive(s.x, s.y) ? '' : ' (weak)'}, amplitude ${amplitude(s.x, s.y).toFixed(2)}`,
+            ),
+        ];
     }
 
     function bomPoints(days: RmmDay[], from: string | undefined): [number, number][] {
@@ -347,33 +354,33 @@
         return i >= 0 ? i : null;
     }
 
-    function stateTip(s: MjoState): string {
+    function stateTip(s: MjoState): TipLine[] {
         const amp = amplitude(s.x, s.y);
         const phase = phaseOf(s.x, s.y);
         const lead = leadOf(s.date);
         const kind = s.kind === 'forecast' ? `${data.forecast.model} mean, day +${lead}` : 'Analysis';
-        return (
-            `<b>${formatDate(s.date)}</b> · ${kind}<br>` +
-            `Phase <b>${phase}</b> ${isActive(s.x, s.y) ? '' : '(weak)'}<br>` +
-            `<small>${PHASE_REGIONS[phase]}</small><br>` +
-            `Amplitude ${amp.toFixed(2)}<br>` +
-            `RMM1 ${s.x.toFixed(2)} · RMM2 ${s.y.toFixed(2)}`
-        );
+        return [
+            line(b(formatDate(s.date)), ` · ${kind}`),
+            line('Phase ', b(`${phase}`), isActive(s.x, s.y) ? '' : ' (weak)'),
+            small(PHASE_REGIONS[phase]),
+            line(`Amplitude ${amp.toFixed(2)}`),
+            line(`RMM1 ${s.x.toFixed(2)} · RMM2 ${s.y.toFixed(2)}`),
+        ];
     }
 
-    function memberTip(m: number, idx: number, p: [number, number]): string {
+    function memberTip(m: number, idx: number, p: [number, number]): TipLine[] {
         const name = data.forecast.memberNames[m] || `m${m}`;
-        return (
-            `<b>${name === 'gec00' ? 'Control' : `Member ${name.slice(3)}`}</b> · ${formatDate(forecastStates[idx].date)}<br>` +
-            `Phase ${phaseOf(p[0], p[1])}, amp ${amplitude(p[0], p[1]).toFixed(2)}`
-        );
+        return [
+            line(b(name === 'gec00' ? 'Control' : `Member ${name.slice(3)}`), ` · ${formatDate(forecastStates[idx].date)}`),
+            line(`Phase ${phaseOf(p[0], p[1])}, amp ${amplitude(p[0], p[1]).toFixed(2)}`),
+        ];
     }
 
-    function showTip(e: PointerEvent, html: string) {
+    function showTip(e: PointerEvent, lines: TipLine[]) {
         const box = wrapper.getBoundingClientRect();
         const left = Math.min(e.clientX - box.left + 12, box.width - 170);
         const top = Math.max(e.clientY - box.top - 10, 0);
-        hover = { left, top, html };
+        hover = { left, top, lines };
     }
 
     // ---- zoom & pan
@@ -648,8 +655,5 @@
         font-size: 11px;
         line-height: 1.45;
         pointer-events: none;
-        :global(small) {
-            opacity: 0.7;
-        }
     }
 </style>

@@ -241,6 +241,7 @@ References:
 
 ## Changelog
 
+- **1.1.4** (Dec 2026): security: hover boxes show data as plain text instead of HTML, map tooltips are escaped, links from the data must be https, dev server only reachable from this computer.
 - **1.1.3** (Dec 2026): fixed the pane not opening when Windy opens the plugin before its map is ready (it now waits for the map); always loads the hosted data, ignoring old saved dev URLs.
 - **1.1.2** (Dec 2026): gallery screenshot; code licensed GPL-3.0-or-later.
 - **1.1.1** (Dec 2026): published as public.

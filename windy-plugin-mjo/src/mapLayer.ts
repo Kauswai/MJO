@@ -19,6 +19,7 @@ import {
     phaseOf,
     phaseSector,
 } from './mjo';
+import { escapeHtml } from './safeText';
 
 import type { MjoState } from './mjo';
 
@@ -60,7 +61,7 @@ const rect = (lat0: number, lat1: number, lon0: number, lon1: number): L.LatLngE
     ],
 ];
 
-/** Small round HTML marker; unlike Leaflet GL circle markers these support tooltips */
+/** Small round HTML marker; unlike Leaflet GL circle markers these support tooltips (plain text, \n for a new line) */
 const dot = (
     latlng: L.LatLngExpression,
     size: number,
@@ -78,7 +79,7 @@ const dot = (
             iconSize: [size, size],
             iconAnchor: [size / 2, size / 2],
         }),
-    }).bindTooltip(tooltip);
+    }).bindTooltip(escapeHtml(tooltip).replace(/\n/g, '<br>'));
 
 export class MjoMapLayer {
     private group: L.LayerGroup;
@@ -243,7 +244,7 @@ export class MjoMapLayer {
                         s.kind === 'forecast' ? TRACK_COLOR : ENHANCED_COLOR,
                         selected ? '#ffffff' : TRACK_COLOR,
                         1,
-                        `${formatDate(s.date)}${lead !== null ? ` (day +${lead})` : ' (analysis)'}<br>` +
+                        `${formatDate(s.date)}${lead !== null ? ` (day +${lead})` : ' (analysis)'}\n` +
                             `Phase ${phaseOf(s.x, s.y)}, amplitude ${amplitude(s.x, s.y).toFixed(2)}`,
                     ),
                 );
