@@ -13,8 +13,8 @@ Windy.com plugin for the Madden–Julian Oscillation. It shows:
 
 ## Install in Windy
 
-**Published version (1.1.3, public):**
-<https://windy-plugins.com/10306513/windy-plugin-mjo/1.1.3/plugin.min.js>
+**Published version (1.1.4, public):**
+<https://windy-plugins.com/10306513/windy-plugin-mjo/1.1.4/plugin.min.js>
 
 **Latest build from this repo:** log in to Windy, then open
 **<https://www.windy.com/dev/kauswai.github.io/MJO/plugin.js>**.
